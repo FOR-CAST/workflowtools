@@ -1,3 +1,9 @@
+# workflowtools (development version)
+
+## New features
+
+* New `drive_sync()`: a one-way sync of local files to a Google Drive folder, keeping their layout. It lists each destination folder once, skips files whose name and MD5 checksum match Drive, updates changed files in place (keeping their Drive ids, so links keep working), uploads new ones and creates missing folders; it never deletes. `dry_run = TRUE` returns the plan without writing; a retried upload first checks whether the failed attempt reached Drive, so it does not leave two copies; `workers` sends the files from several forked processes (Drive takes a few seconds per file); and `account_pattern` refuses to write unless the logged-in account matches, e.g. a service account. Unlike `drive_upload_folder()`, a second sync of unchanged files writes nothing. `drive_sync_plan()` is the planning step on its own, and `drive_api()` the Drive calls it makes, with an optional service-account key that never falls back to a cached personal token. From LandWeb's upload targets.
+
 # workflowtools 0.0.23
 
 ## New features
