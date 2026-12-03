@@ -43,8 +43,8 @@ anything is listed or written (\code{"[.]iam[.]gserviceaccount[.]com$"} for a se
 pipeline never writes under a person's login).}
 }
 \value{
-The plan from [drive_sync_plan()] with the Drive id of every item, a `local` column (the
-  file), `dry_run`, and `time` (when the sync finished).
+The plan from \code{\link[=drive_sync_plan]{drive_sync_plan()}} with the Drive id of every item, a \code{local} column (the
+file), \code{dry_run}, and \code{time} (when the sync finished).
 }
 \description{
 Uploads \code{files} to the Drive folder \code{folder} (below its subfolder \code{path}), keeping their layout

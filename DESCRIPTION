@@ -17,7 +17,6 @@ Imports:
     details,
     dplyr,
     fs,
-    furrr,
     gargle,
     glue,
     googledrive,

@@ -1,54 +1,45 @@
-utils::globalVariables(c(
-  "path", "type"
-))
-
 #' Upload a folder to Google Drive
 #'
-#' Based on <https://github.com/tidyverse/googledrive/issues/200#issuecomment-1112766367>.
-#'
-#' Upload the contents of a folder (directory) to Google Drive recursively.
-#' The implementation is depth-first.
-#' Only uploads objects that have type "file" or "directory" according to `fs::dir_info()`;
-#' ignores other types.
+#' Uploads a local folder and everything in it to Google Drive, as a folder of the same name in
+#' `drive_path`, by [drive_sync()]: missing folders are created, new files uploaded, changed files
+#' updated in place (keeping their Drive ids), and files Drive already has unchanged (same name and
+#' MD5 checksum) are not sent again. Nothing on Drive is deleted. Only files are uploaded: an empty
+#' local folder is not created on Drive.
 #'
 #' @param folder The local folder that is to be uploaded, given as a path e.g. with `fs::path()`.
 #'   The folder and its contents are uploaded.
 #'
 #' @param drive_path The destination folder on Google Drive, given as a URL, file id, or dribble
 #'
-#' @param batch_size the maximum number of files per upload batch.
-#'   Uploads are done in batches to mitigate curl handle errors.
+#' @param batch_size Deprecated and ignored: the files are sent by [drive_sync()]; pass `workers`
+#'   to send them from several processes.
 #'
-#' @return Invisibly, a dribble of the uploaded files (not directories).
+#' @param ... Passed to [drive_sync()], e.g. `workers`, `api` or `account_pattern`.
+#'
+#' @return Invisibly, a dribble of the folder's files on Drive (not directories), whether they were
+#'   sent now or were there already.
 #'
 #' @export
-drive_upload_folder <- function(folder, drive_path, batch_size = 10) {
-  ## avoid curl HTTP2 framing layer error (see .use_http11):
-  ## per https://github.com/tidyverse/googlesheets4/issues/233#issuecomment-889376499
-  .use_http11()
-
-  ## Only call fs::dir_info once in order to avoid weirdness if the contents of the folder is changing
-  contents <- fs::dir_info(folder, type = c("file", "dir"))
-  dirs_to_upload <- contents |> dplyr::filter(type == "directory") |> dplyr::pull(path)
-
-  folderIDs <- drive_ls_folder(drive_path)
-  fid <- folderIDs[folderIDs[["name"]] == basename(folder), "id"][[1]]
-  if (length(fid) == 0) {
-    fid <- googledrive::drive_mkdir(basename(folder), drive_path)[["id"]]
+drive_upload_folder <- function(folder, drive_path, batch_size = lifecycle::deprecated(), ...) {
+  if (lifecycle::is_present(batch_size)) {
+    lifecycle::deprecate_soft(
+      "0.0.24",
+      "drive_upload_folder(batch_size)",
+      details = "Files are sent by `drive_sync()`; use `workers` to send them from several processes."
+    )
   }
-
-  # Directly upload the files
-  files_to_upload <- contents |> dplyr::filter(type == "file") |> dplyr::pull(path)
-  g <- seq(files_to_upload) %/% batch_size
-  uploaded_files <- files_to_upload |>
-    split(g) |>
-    lapply(function(x) {
-      furrr::future_map_dfr(x, googledrive::drive_put, path = fid)
-    }) |>
-    dplyr::bind_rows()
-
-  # Create the next level down of directories
-  furrr::future_map2_dfr(dirs_to_upload, fid, drive_upload_folder, batch_size = batch_size) |>
-    dplyr::bind_rows(uploaded_files) |>
-    invisible() ## return a dribble of what's been uploaded
+  files <- fs::dir_ls(folder, recurse = TRUE, type = "file")
+  plan <- drive_sync(
+    files,
+    root = dirname(folder),
+    folder = as.character(googledrive::as_id(drive_path)),
+    dry_run = FALSE,
+    ...
+  )
+  ids <- plan$drive_id[plan$type == "file"]
+  if (!length(ids)) {
+    empty <- dplyr::tibble(name = character(), id = character(), drive_resource = list())
+    return(invisible(googledrive::as_dribble(empty)))
+  }
+  invisible(googledrive::as_dribble(googledrive::as_id(ids)))
 }
