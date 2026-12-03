@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">workflowtools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.0.23</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.0.23.9000</span>
       </span>
     </div>
 
@@ -54,9 +54,21 @@
   <div class="col-md-9 contents">
     <div class="page-header">
       <h1 data-toc-skip>Changelog <small></small></h1>
-      <small>Source: <a href="https://github.com/FOR-CAST/workflowtools/blob/v0.0.23/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/FOR-CAST/workflowtools/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="page-header" data-toc-text="development version" id="workflowtools-development-version">workflowtools (development version)<a class="anchor" aria-label="anchor" href="#workflowtools-development-version"></a></h2>
+<div class="section level3">
+<h3 id="new-features-development-version">New features<a class="anchor" aria-label="anchor" href="#new-features-development-version"></a></h3>
+<ul><li>New <code><a href="../reference/drive_sync.html">drive_sync()</a></code>: a one-way sync of local files to a Google Drive folder, keeping their layout. It lists each destination folder once, skips files whose name and MD5 checksum match Drive, updates changed files in place (keeping their Drive ids, so links keep working), uploads new ones and creates missing folders; it never deletes. <code>dry_run = TRUE</code> returns the plan without writing; a retried upload first checks whether the failed attempt reached Drive, so it does not leave two copies; <code>workers</code> sends the files from several forked processes (Drive takes a few seconds per file); and <code>account_pattern</code> refuses to write unless the logged-in account matches, e.g. a service account. Unlike <code><a href="../reference/drive_upload_folder.html">drive_upload_folder()</a></code>, a second sync of unchanged files writes nothing. <code><a href="../reference/drive_sync_plan.html">drive_sync_plan()</a></code> is the planning step on its own, and <code><a href="../reference/drive_api.html">drive_api()</a></code> the Drive calls it makes, with an optional service-account key that never falls back to a cached personal token. From LandWeb’s upload targets.</li>
+</ul></div>
+<div class="section level3">
+<h3 id="enhancements-development-version">Enhancements<a class="anchor" aria-label="anchor" href="#enhancements-development-version"></a></h3>
+<ul><li>
+<code><a href="../reference/drive_upload_folder.html">drive_upload_folder()</a></code> now uploads with <code><a href="../reference/drive_sync.html">drive_sync()</a></code>: files Drive already has unchanged are not sent again, changed files are updated in place, and an upload that is retried does not leave two copies. It no longer uses futures; pass <code>workers</code> (through <code>...</code>) to send files from several processes. <code>batch_size</code> is deprecated and ignored. It still returns a dribble of the folder’s files on Drive, now including those that were already there; an empty local folder is no longer created on Drive.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="page-header" data-toc-text="0.0.23" id="workflowtools-0023">workflowtools 0.0.23<a class="anchor" aria-label="anchor" href="#workflowtools-0023"></a></h2>
 <div class="section level3">
