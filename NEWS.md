@@ -8,6 +8,10 @@
 
 * `drive_upload_folder()` now uploads with `drive_sync()`: files Drive already has unchanged are not sent again, changed files are updated in place, and an upload that is retried does not leave two copies. It no longer uses futures; pass `workers` (through `...`) to send files from several processes. `batch_size` is deprecated and ignored. It still returns a dribble of the folder's files on Drive, now including those that were already there; an empty local folder is no longer created on Drive.
 
+## Bug fixes
+
+* `drive_sync()` with `workers > 1` no longer lets the forked processes share the connection to Google that curl keeps open in the parent, through which one process could read the answer to another's request and so put a file in the wrong folder: each forked process now opens a new connection for each request. Each new file or folder is now created under a Drive id fetched for it beforehand, so a create that Drive kept although it answered with an error (such as `500 DATA_LOSS`), and that googledrive then sent again, no longer leaves a second copy.
+
 # workflowtools 0.0.23
 
 ## New features

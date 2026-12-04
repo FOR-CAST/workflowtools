@@ -4,10 +4,13 @@ sa_email <- "project@project-123456.iam.gserviceaccount.com"
 sa_pattern <- "[.]iam[.]gserviceaccount[.]com$"
 
 ## A Drive in memory. `api` has the functions drive_sync() calls; `state$items` is what Drive holds
-## (the destination folder has id "DEST"), and `state$calls` names every call made. With
-## `lose_first_upload`, the first upload stores its file and then fails, as when Drive's reply is
-## lost.
-fake_drive <- function(user = sa_email, lose_first_upload = FALSE) {
+## (the destination folder has id "DEST"), `state$calls` names every call made, and `state$batches`
+## the sizes asked of new_ids(). An item is stored under the id it is created with, and, as on Drive,
+## creating a second item with an id already used fails (409). With `lose_first_upload`, the first
+## upload stores its file and then fails, as when Drive's reply is lost. With `resend_first`
+## ("upload" and/or "mkdir"), the first such call stores its item and then sends the same request
+## again, as googledrive does after Drive keeps an item but answers 500.
+fake_drive <- function(user = sa_email, lose_first_upload = FALSE, resend_first = character()) {
   state <- new.env()
   state$items <- data.frame(
     id = "DEST",
@@ -18,11 +21,17 @@ fake_drive <- function(user = sa_email, lose_first_upload = FALSE) {
     stringsAsFactors = FALSE
   )
   state$calls <- character()
+  state$batches <- integer()
   state$n <- 0L
+  state$g <- 0L
   state$lost <- FALSE
-  add <- function(parent, name, md5, mime_type) {
+  state$resent <- character()
+  add <- function(parent, name, md5, mime_type, id = NULL) {
+    if (!is.null(id) && id %in% state$items$id) {
+      stop("Client error: (409) Conflict. A file already exists with the provided ID.")
+    }
     state$n <- state$n + 1L
-    id <- sprintf("id%03d", state$n)
+    id <- id %||% sprintf("id%03d", state$n)
     state$items <- rbind(
       state$items,
       data.frame(
@@ -50,18 +59,31 @@ fake_drive <- function(user = sa_email, lose_first_upload = FALSE) {
       log("ls")
       state$items[state$items$parent %in% id, c("name", "id", "md5", "mime_type")]
     },
-    mkdir = function(name, parent) {
+    mkdir = function(name, parent, id = NULL) {
       log("mkdir")
-      add(parent, name, NA_character_, .drive_folder_mime)
+      send <- function() add(parent, name, NA_character_, .drive_folder_mime, id)
+      out <- send()
+      if ("mkdir" %in% resend_first && !"mkdir" %in% state$resent) {
+        state$resent <- c(state$resent, "mkdir")
+        out <- send()
+      }
+      out
     },
-    upload = function(file, parent, name) {
+    upload = function(file, parent, name, id = NULL) {
       log("upload")
-      id <- add(parent, name, unname(tools::md5sum(file)), "application/octet-stream")
+      send <- function() {
+        add(parent, name, unname(tools::md5sum(file)), "application/octet-stream", id)
+      }
+      out <- send()
+      if ("upload" %in% resend_first && !"upload" %in% state$resent) {
+        state$resent <- c(state$resent, "upload")
+        out <- send()
+      }
       if (lose_first_upload && !state$lost) {
         state$lost <- TRUE
         stop("connection reset")
       }
-      id
+      out
     },
     update = function(id, file) {
       log("update")
@@ -77,8 +99,15 @@ fake_drive <- function(user = sa_email, lose_first_upload = FALSE) {
       }
       stop(res)
     },
-    before_fork = function() {
-      log("before_fork")
+    new_ids = function(n) {
+      log("new_ids")
+      state$batches <- c(state$batches, as.integer(n))
+      ids <- sprintf("gen%03d", state$g + seq_len(n))
+      state$g <- state$g + as.integer(n)
+      ids
+    },
+    in_fork = function() {
+      log("in_fork")
       invisible(TRUE)
     }
   )
@@ -86,8 +115,8 @@ fake_drive <- function(user = sa_email, lose_first_upload = FALSE) {
 }
 
 ## An empty Drive whose writes are logged to a file, so that uploads made in forked processes are
-## seen: ids are paths below "DEST", and each upload logs "<pid>\t<parent>\t<name>". An upload of
-## `fail` stops.
+## seen: items get the ids they are created with ("n1", "n2", ...), each upload logs
+## "<pid>\t<parent>\t<name>" and each in_fork() call "<pid>\tin_fork\t". An upload of `fail` stops.
 disk_drive <- function(env = parent.frame(), fail = character()) {
   log <- file.path(withr::local_tempdir(.local_envir = env), "calls.log")
   note <- function(...) cat(paste(..., sep = "\t"), "\n", file = log, append = TRUE, sep = "")
@@ -97,22 +126,29 @@ disk_drive <- function(env = parent.frame(), fail = character()) {
     ls = function(id) {
       data.frame(name = character(), id = character(), md5 = character(), mime_type = character())
     },
-    mkdir = function(name, parent) paste(parent, name, sep = "/"),
-    upload = function(file, parent, name) {
+    mkdir = function(name, parent, id = NULL) id %||% paste(parent, name, sep = "/"),
+    upload = function(file, parent, name, id = NULL) {
       if (name %in% fail) {
         stop("upload refused")
       }
       note(Sys.getpid(), parent, name)
-      paste(parent, name, sep = "/")
+      id %||% paste(parent, name, sep = "/")
     },
     update = function(id, file) id,
     retry = function(fn) fn(),
-    before_fork = function() note("before_fork")
+    new_ids = function(n) paste0("n", seq_len(n)),
+    in_fork = function() note(Sys.getpid(), "in_fork", "")
   )
   list(api = api, log = log)
 }
 read_calls <- function(log) {
-  utils::read.delim(log, header = FALSE, col.names = c("pid", "parent", "name"), fill = TRUE)
+  utils::read.delim(
+    log,
+    header = FALSE,
+    col.names = c("pid", "parent", "name"),
+    colClasses = "character",
+    fill = TRUE
+  )
 }
 
 ## files under a temporary root: 05-X.pdf, figures/a.png and figures/lm/b.png
@@ -220,7 +256,7 @@ test_that("a dry run lists and plans but writes nothing", {
   before <- fd$state$items
   plan <- drive_sync(bundle_files(dir), dir, "DEST", path = "X", dry_run = TRUE, api = fd$api)
   expect_identical(fd$state$items, before)
-  expect_false(any(fd$state$calls %in% writes))
+  expect_false(any(fd$state$calls %in% c(writes, "new_ids")))
   expect_identical(
     plan$path,
     c("X", "X/figures", "X/figures/lm", "X/05-X.pdf", "X/figures/a.png", "X/figures/lm/b.png")
@@ -244,7 +280,7 @@ test_that("a sync uploads the tree, and a second sync of the same files writes n
 
   fd$state$calls <- character()
   second <- drive_sync(bundle_files(dir), dir, "DEST", path = "X", dry_run = FALSE, api = fd$api)
-  expect_false(any(fd$state$calls %in% writes))
+  expect_false(any(fd$state$calls %in% c(writes, "new_ids")))
   expect_identical(second$action, c(rep("exists", 3L), rep("skip", 3L)))
   expect_identical(second$drive_id, first$drive_id)
   ## one listing per folder
@@ -278,18 +314,31 @@ test_that("with workers, files are uploaded from several processes, each once, i
   writeLines("d", files[5])
   dd <- disk_drive()
   plan <- drive_sync(files, dir, "DEST", path = "X", dry_run = FALSE, api = dd$api, workers = 2L)
-  expect_identical(plan$drive_id, paste("DEST", plan$path, sep = "/"))
+  ## every item was created under an id fetched for it
+  expect_setequal(plan$drive_id, paste0("n", seq_len(nrow(plan))))
   calls <- read_calls(dd$log)
-  ## the Drive connections are reset before the first fork
-  expect_identical(calls$pid[1], "before_fork")
-  up <- calls[-1, ]
+  up <- calls[calls$parent != "in_fork", ]
+  folder <- stats::setNames(plan$drive_id, plan$path)
+  sent <- plan$path[plan$type == "file"]
   expect_setequal(
     paste(up$parent, up$name, sep = "/"),
-    paste0("DEST/", plan$path[plan$type == "file"])
+    paste(folder[dirname(sent)], basename(sent), sep = "/")
   )
   expect_false(anyDuplicated(up$name) > 0)
   expect_identical(length(unique(up$pid)), 2L)
-  expect_false(as.character(Sys.getpid()) %in% up$pid)
+  expect_false(as.character(Sys.getpid()) %in% calls$pid)
+})
+
+test_that("with workers, each process sets up its own connections before its first upload", {
+  skip_on_os("windows")
+  dir <- local_bundle()
+  dd <- disk_drive()
+  drive_sync(bundle_files(dir), dir, "DEST", dry_run = FALSE, api = dd$api, workers = 2L)
+  calls <- read_calls(dd$log)
+  expect_identical(length(unique(calls$pid)), 2L)
+  for (pid in unique(calls$pid)) {
+    expect_identical(calls$parent[calls$pid == pid][[1]], "in_fork")
+  }
 })
 
 test_that("with workers, a failed upload stops the sync after the others, naming it", {
@@ -300,14 +349,15 @@ test_that("with workers, a failed upload stops the sync after the others, naming
     drive_sync(bundle_files(dir), dir, "DEST", dry_run = FALSE, api = dd$api, workers = 2L),
     "1 of 3 files failed; the first: figures/a.png: upload refused"
   )
-  expect_setequal(read_calls(dd$log)$name[-1], c("05-X.pdf", "b.png"))
+  calls <- read_calls(dd$log)
+  expect_setequal(calls$name[calls$parent != "in_fork"], c("05-X.pdf", "b.png"))
 })
 
-test_that("one worker uploads in this process, without resetting the connections", {
+test_that("one worker uploads in this process, keeping its connections", {
   dir <- local_bundle()
   fd <- fake_drive()
   plan <- drive_sync(bundle_files(dir), dir, "DEST", dry_run = FALSE, api = fd$api, workers = 1L)
-  expect_false("before_fork" %in% fd$state$calls)
+  expect_false("in_fork" %in% fd$state$calls)
   expect_identical(sum(fd$state$calls == "upload"), 3L)
 })
 
@@ -320,6 +370,45 @@ test_that("a retried upload whose first attempt reached Drive leaves one copy", 
     plan$drive_id[plan$path == "05-X.pdf"],
     fd$state$items$id[fd$state$items$name == "05-X.pdf"]
   )
+})
+
+test_that("an upload Drive kept although it failed, then sent again by googledrive, leaves one copy", {
+  dir <- local_bundle()
+  fd <- fake_drive(resend_first = "upload")
+  plan <- drive_sync(bundle_files(dir), dir, "DEST", dry_run = FALSE, api = fd$api)
+  expect_identical(sum(fd$state$items$name == "05-X.pdf"), 1L)
+  expect_identical(
+    plan$drive_id[plan$path == "05-X.pdf"],
+    fd$state$items$id[fd$state$items$name == "05-X.pdf"]
+  )
+})
+
+test_that("a folder Drive kept although it failed, then sent again by googledrive, is made once", {
+  dir <- local_bundle()
+  fd <- fake_drive(resend_first = "mkdir")
+  plan <- drive_sync(bundle_files(dir), dir, "DEST", path = "X", dry_run = FALSE, api = fd$api)
+  expect_identical(sum(fd$state$items$name == "X"), 1L)
+  expect_identical(sum(fd$state$items$name == "05-X.pdf"), 1L)
+})
+
+test_that("ids for new items are fetched before writing, at most 1,000 per request", {
+  dir <- local_bundle()
+  fd <- fake_drive()
+  plan <- drive_sync(bundle_files(dir), dir, "DEST", path = "X", dry_run = FALSE, api = fd$api)
+  expect_identical(fd$state$batches, 6L)
+  expect_lt(match("new_ids", fd$state$calls), match("mkdir", fd$state$calls))
+  expect_setequal(plan$drive_id, sprintf("gen%03d", 1:6))
+
+  asked <- integer()
+  api <- list(retry = function(fn) fn(), new_ids = function(n) {
+    asked <<- c(asked, as.integer(n))
+    paste0("b", length(asked), "_", seq_len(n))
+  })
+  ids <- .drive_new_ids(api, 2500L)
+  expect_identical(asked, c(1000L, 1000L, 500L))
+  expect_length(unique(ids), 2500L)
+  expect_identical(.drive_new_ids(api, 0L), character())
+  expect_identical(asked, c(1000L, 1000L, 500L))
 })
 
 test_that("with account_pattern, only a matching account may sync, checked before Drive is listed", {
@@ -402,4 +491,50 @@ test_that("the real Drive functions have the fake's names, and a dribble reads a
       mime_type = c("image/png", .drive_folder_mime)
     )
   )
+})
+
+test_that("drive_api()$in_fork() makes a forked process open its own connections, not this one", {
+  skip_on_os("windows")
+  job <- parallel::mcparallel({
+    drive_api()$in_fork()
+    opts <- getOption("httr_config")$options
+    c(opts$fresh_connect, opts$forbid_reuse)
+  })
+  expect_equal(unname(parallel::mccollect(job)[[1]]), c(1, 1))
+  expect_null(getOption("httr_config")$options$fresh_connect)
+})
+
+test_that("drive_api() creates items under the id given, and fetches ids from files.generateIds", {
+  got <- new.env()
+  local_mocked_bindings(
+    drive_upload = function(media, path = NULL, name = NULL, ...) {
+      got$upload <- list(path = as.character(path), name = name, ...)
+      dplyr::tibble(id = list(...)$id, name = name)
+    },
+    drive_mkdir = function(name, path = NULL, ...) {
+      got$mkdir <- list(path = as.character(path), name = name, ...)
+      dplyr::tibble(id = list(...)$id, name = name)
+    },
+    request_generate = function(endpoint = character(), params = list(), ...) {
+      got$generate <- list(endpoint = endpoint, params = params)
+      params
+    },
+    request_make = function(x, ...) x,
+    .package = "googledrive"
+  )
+  local_mocked_bindings(
+    response_process = function(resp, ...) list(ids = as.list(paste0("g", seq_len(resp$count)))),
+    .package = "gargle"
+  )
+  api <- drive_api()
+  expect_identical(api$upload("f.png", "P1", "f.png", "ID9"), "ID9")
+  expect_identical(
+    got$upload[c("path", "name", "id")],
+    list(path = "P1", name = "f.png", id = "ID9")
+  )
+  expect_identical(api$mkdir("sub", "P1", "ID8"), "ID8")
+  expect_identical(got$mkdir[c("path", "name", "id")], list(path = "P1", name = "sub", id = "ID8"))
+  expect_identical(api$new_ids(3L), c("g1", "g2", "g3"))
+  expect_identical(got$generate$endpoint, "drive.files.generateIds")
+  expect_identical(got$generate$params, list(count = 3L, space = "drive", type = "files"))
 })

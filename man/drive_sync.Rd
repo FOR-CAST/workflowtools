@@ -33,8 +33,8 @@ say), or \code{character()} for \code{folder} itself.}
 
 \item{workers}{Number of processes the files are sent from. Folders are created first, in this
 process; with \code{workers > 1} (on Unix) the files are then sent from that many forked processes,
-after \code{api$before_fork()}. Every file is attempted; if any failed, the sync then stops, naming
-the first. Drive takes a few seconds per file, so one process sends roughly 1,000 files an hour.}
+each of which first runs \code{api$in_fork()}. Every file is attempted; if any failed, the sync then
+stops, naming the first. Drive takes a few seconds per file, so one process sends roughly 1,000 files an hour.}
 
 \item{api}{Drive functions; see \code{\link[=drive_api]{drive_api()}}.}
 
@@ -50,9 +50,10 @@ file), \code{dry_run}, and \code{time} (when the sync finished).
 Uploads \code{files} to the Drive folder \code{folder} (below its subfolder \code{path}), keeping their layout
 below \code{root}. Lists each destination folder once; skips files whose name and MD5 checksum match
 Drive; updates changed files in place, keeping their Drive ids; uploads new ones; creates missing
-folders. Never deletes anything on Drive. Each Drive call is retried (\code{api$retry}); an upload or
-folder creation that is retried first checks whether the failed attempt reached Drive, so a retry
-does not leave two copies.
+folders. Never deletes anything on Drive. Each Drive call is retried (\code{api$retry}). Each new file
+or folder is created under a Drive id fetched for it beforehand, and an upload or folder creation
+that is retried first checks whether the failed attempt reached Drive, so a request that Drive
+kept although it failed does not leave a second copy when it is sent again.
 }
 \details{
 Unlike \code{\link[=drive_upload_folder]{drive_upload_folder()}}, which sends every file each time, a second sync of unchanged files

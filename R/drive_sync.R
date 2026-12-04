@@ -151,9 +151,10 @@ drive_sync_plan <- function(local, remote) {
 #' Uploads `files` to the Drive folder `folder` (below its subfolder `path`), keeping their layout
 #' below `root`. Lists each destination folder once; skips files whose name and MD5 checksum match
 #' Drive; updates changed files in place, keeping their Drive ids; uploads new ones; creates missing
-#' folders. Never deletes anything on Drive. Each Drive call is retried (`api$retry`); an upload or
-#' folder creation that is retried first checks whether the failed attempt reached Drive, so a retry
-#' does not leave two copies.
+#' folders. Never deletes anything on Drive. Each Drive call is retried (`api$retry`). Each new file
+#' or folder is created under a Drive id fetched for it beforehand, and an upload or folder creation
+#' that is retried first checks whether the failed attempt reached Drive, so a request that Drive
+#' kept although it failed does not leave a second copy when it is sent again.
 #'
 #' Unlike [drive_upload_folder()], which sends every file each time, a second sync of unchanged files
 #' writes nothing, and `dry_run = TRUE` returns the plan without writing.
@@ -168,8 +169,8 @@ drive_sync_plan <- function(local, remote) {
 #'   (for a destination that must already exist).
 #' @param workers Number of processes the files are sent from. Folders are created first, in this
 #'   process; with `workers > 1` (on Unix) the files are then sent from that many forked processes,
-#'   after `api$before_fork()`. Every file is attempted; if any failed, the sync then stops, naming
-#'   the first. Drive takes a few seconds per file, so one process sends roughly 1,000 files an hour.
+#'   each of which first runs `api$in_fork()`. Every file is attempted; if any failed, the sync then
+#'   stops, naming the first. Drive takes a few seconds per file, so one process sends roughly 1,000 files an hour.
 #' @param api Drive functions; see [drive_api()].
 #' @param account_pattern `NULL`, or a regular expression the logged-in account must match before
 #'   anything is listed or written (`"[.]iam[.]gserviceaccount[.]com$"` for a service account, so a
@@ -236,6 +237,12 @@ drive_sync <- function(
   }
 
   if (!isTRUE(dry_run)) {
+    ## each new item is created under an id fetched for it first: Drive refuses a second item with
+    ## that id, so a create that Drive kept although it failed, sent again (googledrive retries a
+    ## 500 itself), cannot leave a second copy
+    new <- plan$action %in% c("create", "upload")
+    new_id <- rep(NA_character_, nrow(plan))
+    new_id[new] <- .drive_new_ids(api, sum(new))
     ids <- c("." = folder)
     write_item <- function(i) {
       parent <- ids[[.drive_parent_key(.drive_dirname(plan$path[[i]]))]]
@@ -244,9 +251,11 @@ drive_sync <- function(
         plan$action[[i]],
         exists = plan$drive_id[[i]],
         skip = plan$drive_id[[i]],
-        create = .drive_once(api, parent, name, NA_character_, function() api$mkdir(name, parent)),
+        create = .drive_once(api, parent, name, NA_character_, function() {
+          api$mkdir(name, parent, new_id[[i]])
+        }),
         upload = .drive_once(api, parent, name, plan$md5[[i]], function() {
-          api$upload(plan$local[[i]], parent, name)
+          api$upload(plan$local[[i]], parent, name, new_id[[i]])
         }),
         update = api$retry(function() api$update(plan$drive_id[[i]], plan$local[[i]]))
       )
@@ -260,10 +269,13 @@ drive_sync <- function(
     is_file <- which(plan$type == "file")
     sends <- is_file[plan$action[is_file] %in% c("upload", "update")]
     workers <- if (.Platform$OS.type == "unix") min(as.integer(workers), length(sends)) else 1L
-    if (workers > 1L) {
-      api$before_fork()
-    }
-    plan$drive_id[is_file] <- .drive_map(is_file, write_item, plan$path[is_file], workers)
+    plan$drive_id[is_file] <- .drive_map(
+      is_file,
+      write_item,
+      plan$path[is_file],
+      workers,
+      init = api$in_fork
+    )
   }
   plan$dry_run <- rep(isTRUE(dry_run), nrow(plan))
   plan$time <- rep(Sys.time(), nrow(plan))
@@ -275,11 +287,14 @@ drive_sync <- function(
 #' A list of functions on the real Drive, through \pkg{googledrive}: `login()`; `user()`, the
 #' logged-in address; `ls(id)`, a folder's contents (via [drive_ls_folder()], which works for an
 #' account shared into a folder of a shared drive without being a member of the drive) as a data
-#' frame of `name`, `id`, `md5` and `mime_type`; `mkdir(name, parent)`, `upload(file, parent, name)`
-#' and `update(id, file)`, which return the item's Drive id; `retry(fn)`, which runs `fn()` with
-#' [with_retry()]; and `before_fork()`, which drops the open connections to Google's API hosts
-#' (\pkg{httr} keeps one per host), so that forked processes each open their own rather than share
-#' one socket.
+#' frame of `name`, `id`, `md5` and `mime_type`; `mkdir(name, parent, id)` and
+#' `upload(file, parent, name, id)`, which create the item under `id` (from `new_ids()`) and return
+#' it; `update(id, file)`, which returns the item's Drive id; `retry(fn)`, which runs `fn()` with
+#' [with_retry()]; `new_ids(n)`, `n` unused Drive ids (at most 1,000); and `in_fork()`, run in each
+#' forked process before its first call, which makes that process open a new connection for each
+#' request and close it after. A forked process inherits the connections \pkg{curl} keeps open for
+#' the whole session, and would otherwise share them with the parent and the other processes, so
+#' that one could read the answer to another's request.
 #'
 #' @param key `NULL`, or the path to a service-account key. With a key, `login()` logs in with that
 #'   key only, never falling back to a cached personal token if it fails. With `NULL`, `login()` does
@@ -307,22 +322,27 @@ drive_api <- function(key = NULL, retry_times = 3L, retry_wait = 10) {
       if (is.null(u)) NA_character_ else u$emailAddress %||% NA_character_
     },
     ls = function(id) .drive_dribble_frame(drive_ls_folder(googledrive::as_id(id))),
-    mkdir = function(name, parent) {
-      as.character(googledrive::drive_mkdir(name, path = googledrive::as_id(parent))$id)
+    mkdir = function(name, parent, id) {
+      as.character(googledrive::drive_mkdir(name, path = googledrive::as_id(parent), id = id)$id)
     },
-    upload = function(file, parent, name) {
+    upload = function(file, parent, name, id) {
       as.character(
-        googledrive::drive_upload(file, path = googledrive::as_id(parent), name = name)$id
+        googledrive::drive_upload(file, path = googledrive::as_id(parent), name = name, id = id)$id
       )
     },
     update = function(id, file) {
       as.character(googledrive::drive_update(googledrive::as_id(id), media = file)$id)
     },
     retry = function(fn) with_retry(fn, times = retry_times, wait = retry_wait),
-    before_fork = function() {
-      for (host in c("https://www.googleapis.com", "https://oauth2.googleapis.com")) {
-        httr::handle_reset(host)
-      }
+    new_ids = function(n) {
+      req <- googledrive::request_generate(
+        "drive.files.generateIds",
+        params = list(count = n, space = "drive", type = "files")
+      )
+      as.character(unlist(gargle::response_process(googledrive::request_make(req))$ids))
+    },
+    in_fork = function() {
+      httr::set_config(httr::config(fresh_connect = 1L, forbid_reuse = 1L))
       invisible(TRUE)
     }
   )
@@ -406,19 +426,38 @@ drive_api <- function(key = NULL, retry_times = 3L, retry_wait = 10) {
   })
 }
 
+## `n` unused Drive ids, fetched in requests of at most 1,000 (Drive's limit).
+.drive_new_ids <- function(api, n) {
+  out <- character()
+  while (length(out) < n) {
+    k <- min(1000L, n - length(out))
+    got <- api$retry(function() api$new_ids(k))
+    if (!length(got)) {
+      stop("drive_sync(): Drive returned no new ids", call. = FALSE)
+    }
+    out <- c(out, got)
+  }
+  out
+}
+
 ## The value of `fun(i)` for each `i` in `index` (character ids), from `workers` forked processes
-## when `workers > 1`. Every element is attempted; then any failure stops, naming the first by its
-## `labels` entry and counting the rest. A process that died without a result counts as a failure.
-.drive_map <- function(index, fun, labels, workers = 1L) {
+## when `workers > 1`, each of which first runs `init()`. Every element is attempted; then any
+## failure stops, naming the first by its `labels` entry and counting the rest. A process that died
+## without a result counts as a failure.
+.drive_map <- function(index, fun, labels, workers = 1L, init = function() invisible(NULL)) {
   if (workers <= 1L) {
     return(vapply(index, function(i) as.character(fun(i)), character(1)))
   }
   out <- parallel::mclapply(
     seq_along(index),
     function(k) {
-      tryCatch(as.character(fun(index[[k]])), error = function(e) {
-        simpleError(paste0(labels[[k]], ": ", conditionMessage(e)))
-      })
+      tryCatch(
+        {
+          init()
+          as.character(fun(index[[k]]))
+        },
+        error = function(e) simpleError(paste0(labels[[k]], ": ", conditionMessage(e)))
+      )
     },
     mc.cores = workers,
     mc.preschedule = TRUE

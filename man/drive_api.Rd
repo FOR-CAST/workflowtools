@@ -21,11 +21,14 @@ A named list of functions, for the \code{api} argument of \code{\link[=drive_syn
 A list of functions on the real Drive, through \pkg{googledrive}: \code{login()}; \code{user()}, the
 logged-in address; \code{ls(id)}, a folder's contents (via \code{\link[=drive_ls_folder]{drive_ls_folder()}}, which works for an
 account shared into a folder of a shared drive without being a member of the drive) as a data
-frame of \code{name}, \code{id}, \code{md5} and \code{mime_type}; \code{mkdir(name, parent)}, \code{upload(file, parent, name)}
-and \code{update(id, file)}, which return the item's Drive id; \code{retry(fn)}, which runs \code{fn()} with
-\code{\link[=with_retry]{with_retry()}}; and \code{before_fork()}, which drops the open connections to Google's API hosts
-(\pkg{httr} keeps one per host), so that forked processes each open their own rather than share
-one socket.
+frame of \code{name}, \code{id}, \code{md5} and \code{mime_type}; \code{mkdir(name, parent, id)} and
+\code{upload(file, parent, name, id)}, which create the item under \code{id} (from \code{new_ids()}) and return
+it; \code{update(id, file)}, which returns the item's Drive id; \code{retry(fn)}, which runs \code{fn()} with
+\code{\link[=with_retry]{with_retry()}}; \code{new_ids(n)}, \code{n} unused Drive ids (at most 1,000); and \code{in_fork()}, run in each
+forked process before its first call, which makes that process open a new connection for each
+request and close it after. A forked process inherits the connections \pkg{curl} keeps open for
+the whole session, and would otherwise share them with the parent and the other processes, so
+that one could read the answer to another's request.
 }
 \seealso{
 \code{\link[=drive_sync]{drive_sync()}}

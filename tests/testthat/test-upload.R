@@ -2,13 +2,15 @@
 ## as a project service account is. Drive then refuses a search scoped to the shared drive, which is
 ## what drive_ls() runs there ("Shared drive not found"), and answers one over all drives with the
 ## folder's contents: `children[[<folder id>]]`, a data frame of `name`, `id`, `mime_type` and `md5`
-## (nothing for a folder not listed). The n-th upload returns the id "<folder id>__f<n>" (a Drive id is
-## letters, digits, "_" and "-"), so the result
-## shows where each file went; `uploads` counts them.
+## (nothing for a folder not listed). New ids come from files.generateIds as "gen1", "gen2", ...;
+## each item is created under the id it is given. `uploads` counts the uploads and records each
+## item's name and folder by id.
 local_fake_destination <- function(children, frame = parent.frame()) {
   uploads <- new.env()
   uploads$n <- 0L
+  uploads$g <- 0L
   uploads$names <- list()
+  uploads$parent <- list()
   dribble <- function(d) {
     if (is.null(d) || !nrow(d)) {
       d <- data.frame(
@@ -32,25 +34,49 @@ local_fake_destination <- function(children, frame = parent.frame()) {
       }
       dribble(children[[sub("^'(.*)' in parents$", "\\1", q)]])
     },
-    drive_mkdir = function(name, path = NULL, ...) dplyr::tibble(id = "new-folder", name = name),
-    drive_upload = function(media, path = NULL, name = NULL, ...) {
-      uploads$n <- uploads$n + 1L
-      id <- sprintf("%s__f%d", as.character(path), uploads$n)
-      uploads$names[[id]] <- name
+    drive_mkdir = function(name, path = NULL, ...) {
+      id <- list(...)$id
+      uploads$parent[[id]] <- as.character(path)
       dplyr::tibble(id = id, name = name)
     },
+    drive_upload = function(media, path = NULL, name = NULL, ...) {
+      uploads$n <- uploads$n + 1L
+      id <- list(...)$id
+      uploads$names[[id]] <- name
+      uploads$parent[[id]] <- as.character(path)
+      dplyr::tibble(id = id, name = name)
+    },
+    request_generate = function(endpoint = character(), params = list(), ...) params,
+    request_make = function(x, ...) x,
     drive_get = function(path = NULL, id = NULL, ...) {
       x <- as.character(if (is.null(id)) path else id)
-      dplyr::tibble(name = vapply(x, function(i) uploads$names[[i]] %||% i, character(1), USE.NAMES = FALSE), id = x)
+      dplyr::tibble(
+        name = vapply(x, function(i) uploads$names[[i]] %||% i, character(1), USE.NAMES = FALSE),
+        id = x
+      )
     },
     .package = "googledrive",
+    .env = frame
+  )
+  local_mocked_bindings(
+    response_process = function(resp, ...) {
+      ids <- paste0("gen", uploads$g + seq_len(resp$count))
+      uploads$g <- uploads$g + resp$count
+      list(ids = as.list(ids))
+    },
+    .package = "gargle",
     .env = frame
   )
   uploads
 }
 
 folder_row <- function(id, name) {
-  data.frame(name = name, id = id, mime_type = "application/vnd.google-apps.folder", md5 = NA_character_)
+  data.frame(
+    name = name,
+    id = id,
+    mime_type = "application/vnd.google-apps.folder",
+    md5 = NA_character_
+  )
 }
 
 ## a local folder `_handoff` holding one file
@@ -62,19 +88,23 @@ local_handoff <- function(frame = parent.frame()) {
 }
 
 test_that("drive_upload_folder() uploads into a folder of a shared drive the caller is not a member of", {
-  local_fake_destination(list(dest = folder_row("existing", "_handoff")))
+  uploads <- local_fake_destination(list(dest = folder_row("existing", "_handoff")))
 
   up <- drive_upload_folder(local_handoff(), "dest")
-  expect_identical(as.character(up$id), "existing__f1")
+  expect_identical(as.character(up$id), "gen1")
   expect_identical(up$name, "a.txt")
+  expect_identical(uploads$parent[["gen1"]], "existing")
 })
 
 test_that("drive_upload_folder() creates the folder when the destination lacks it", {
-  local_fake_destination(list())
+  uploads <- local_fake_destination(list())
 
   up <- drive_upload_folder(local_handoff(), "dest")
-  expect_identical(as.character(up$id), "new-folder__f1")
+  ## the folder is made first, under the first id, and the file goes into it
+  expect_identical(uploads$parent[["gen1"]], "dest")
+  expect_identical(as.character(up$id), "gen2")
   expect_identical(up$name, "a.txt")
+  expect_identical(uploads$parent[["gen2"]], "gen1")
 })
 
 test_that("drive_upload_folder() does not send a file Drive already has unchanged", {
