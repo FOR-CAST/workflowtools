@@ -113,10 +113,10 @@ citation_text <- function(record) {
   gsub(paste0(bare, "~"), "\\1\\\\textasciitilde{}", x, perl = TRUE)
 }
 
-## `x` when it is one known value, else NULL: a field that is NA or empty is left out of an entry,
-## never written as "NA" or as an empty field
+## `x` when it is one known value, else NULL: a field that is NA, empty or blank is left out of an
+## entry, never written as "NA" or as an empty field (as utils::bibentry() drops it)
 .bib_field <- function(x) {
-  if (length(x) != 1L || is.na(x) || !nzchar(as.character(x))) NULL else x
+  if (length(x) != 1L || is.na(x) || !nzchar(trimws(as.character(x)))) NULL else x
 }
 
 ## Extract a 4-digit year from version_or_vintage, or NULL.

@@ -106,13 +106,13 @@ testthat::test_that("as_bibentry() leaves an unknown year out rather than guessi
   testthat::expect_true(any(grepl("Test Dataset", format(b, style = "text"))))
 })
 
-testthat::test_that("a field that is NA or empty is left out, never written as NA", {
-  ## as in a manifest edited by hand, or a record from a source that gives no value
+testthat::test_that("a field that is NA, empty or blank is left out, never written as NA", {
+  ## as in a record built in R from a source that gives no value
   rec <- make_record(citation = list(bibtex_key = "TestKey"))
   rec$citation$doi <- ""
   rec$version_or_vintage <- NA_character_
   rec$retrieved_at <- NA_character_
-  rec$source$url <- ""
+  rec$source$url <- "  "
   testthat::expect_identical(
     format_bibtex_entry(rec),
     c("@misc{TestKey,", "  title = {Test Dataset},", "}")
