@@ -20,11 +20,12 @@ extract_metadata.bcdc_record <- function(x, id = NULL, local_path = NULL, ...) {
   last_modified <- .extract_last_modified(x)
   resource_url <- .extract_first_resource_url(x)
 
-  year <- if (!is.null(last_modified) && !is.na(last_modified)) {
-    format(as.Date(last_modified), "%Y")
-  } else {
-    format(Sys.Date(), "%Y")
-  }
+  ## a record without a last-modified date has no year: it is left out of the citation, never
+  ## filled with today's, which would look like a verified publication year
+  dated <- length(last_modified) == 1L &&
+    !is.na(last_modified) &&
+    nzchar(as.character(last_modified))
+  year <- if (dated) format(as.Date(last_modified), "%Y") else NULL
 
   if (is.null(id)) {
     id <- if (!is.na(bcdc_id) && nzchar(bcdc_id)) {
@@ -38,23 +39,22 @@ extract_metadata.bcdc_record <- function(x, id = NULL, local_path = NULL, ...) {
   }
 
   pub_short <- .acronym(publisher %||% "BCDC")
-  bibtex_key <- sprintf("%s:%s", pub_short, year)
+  ## without a year, the record's id: a <publisher>:<year> key needs a year
+  bibtex_key <- if (dated) sprintf("%s:%s", pub_short, year) else id
+  pub_name <- publisher %||% "British Columbia Data Catalogue"
+  retrieved_at <- .iso8601_now()
 
   citation <- list(
     bibtex_key = bibtex_key,
     bibtex_entry = .bcdc_bibtex_entry(
       key = bibtex_key,
       title = title,
-      publisher = publisher %||% "British Columbia Data Catalogue",
+      publisher = pub_name,
       year = year,
-      url = record_url %||% resource_url %||% ""
+      url = record_url %||% resource_url %||% "",
+      retrieved_at = retrieved_at
     ),
-    formatted_text = sprintf(
-      "%s (%s). %s.",
-      publisher %||% "British Columbia Data Catalogue",
-      year,
-      title
-    ),
+    formatted_text = sprintf("%s (%s). %s.", pub_name, year %||% "n.d.", title),
     external = FALSE
   )
 
@@ -67,12 +67,8 @@ extract_metadata.bcdc_record <- function(x, id = NULL, local_path = NULL, ...) {
       query_args = list(record_id = bcdc_id)
     ),
     local_path = local_path,
-    retrieved_at = .iso8601_now(),
-    version_or_vintage = if (!is.null(last_modified)) {
-      as.character(last_modified)
-    } else {
-      NULL
-    },
+    retrieved_at = retrieved_at,
+    version_or_vintage = if (dated) as.character(last_modified) else NULL,
     license = license,
     citation = citation,
     extra = list(bcdc_record_id = bcdc_id)
@@ -86,7 +82,8 @@ extract_metadata.bcdc_record <- function(x, id = NULL, local_path = NULL, ...) {
 #' Convenience wrapper that calls `bcdata::bcdc_get_record(record_id)`, passes
 #' the result through [extract_metadata()], and caches the resulting record on
 #' disk. Subsequent calls with the same `record_id` return the cached record
-#' until `ttl_days` elapse or `refresh = TRUE`.
+#' until `ttl_days` elapse or `refresh = TRUE`. A record cached by another
+#' version of workflowtools is not reused.
 #'
 #' Cache location defaults to
 #' `tools::R_user_dir("workflowtools", which = "cache")/metadata/`; override
@@ -118,7 +115,13 @@ metadata_bcdata <- function(
     )
   }
 
-  cache_key <- sprintf("bcdata-%s", .slugify(record_id))
+  ## the package version is part of the key: a record cached by another version was built with
+  ## that version's citation rules (LaTeX escaping, an unknown year) and is fetched again
+  cache_key <- sprintf(
+    "bcdata-%s-%s",
+    .slugify(record_id),
+    as.character(utils::packageVersion("workflowtools"))
+  )
   if (!isTRUE(refresh)) {
     cached <- .cache_read(cache_key, ttl_days)
     if (!is.null(cached)) {
@@ -197,18 +200,24 @@ metadata_bcdata <- function(
 }
 
 ## a verbatim entry, which format_bibtex_entry() writes unchanged: the title and publisher are
-## escaped for LaTeX here
-.bcdc_bibtex_entry <- function(key, title, publisher, year, url) {
+## escaped for LaTeX here. An unknown year (NULL) is left out; the retrieval date goes in `note`,
+## as in the entries format_bibtex_entry() composes.
+.bcdc_bibtex_entry <- function(key, title, publisher, year, url, retrieved_at = NULL) {
   title <- .bibtex_escape(title)
   publisher <- .bibtex_escape(publisher)
   paste(
-    sprintf("@misc{%s,", key),
-    sprintf("  title = {{%s}},", title),
-    sprintf("  author = {{%s}},", publisher),
-    sprintf("  year = {%s},", year),
-    sprintf("  publisher = {{%s}},", publisher),
-    sprintf("  url = {%s},", url),
-    "}",
-    sep = "\n"
+    c(
+      sprintf("@misc{%s,", key),
+      sprintf("  title = {{%s}},", title),
+      sprintf("  author = {{%s}},", publisher),
+      if (!is.null(year)) sprintf("  year = {%s},", year),
+      sprintf("  publisher = {{%s}},", publisher),
+      sprintf("  url = {%s},", url),
+      if (!is.null(retrieved_at)) {
+        sprintf("  note = {Retrieved %s},", .bibtex_escape(retrieved_at))
+      },
+      "}"
+    ),
+    collapse = "\n"
   )
 }

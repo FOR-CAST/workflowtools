@@ -81,6 +81,12 @@ testthat::test_that("extract_metadata.bcdc_record() generates a citation with bi
     rec$citation$formatted_text,
     "Forest Analysis and Inventory Branch \\(2024\\)\\. BC Test Dataset\\."
   )
+  ## the retrieval date, as in the entries format_bibtex_entry() composes
+  testthat::expect_match(
+    rec$citation$bibtex_entry,
+    sprintf("note = {Retrieved %s},", rec$retrieved_at),
+    fixed = TRUE
+  )
   testthat::expect_false(rec$citation$external)
 })
 
@@ -98,6 +104,32 @@ testthat::test_that("extract_metadata.bcdc_record() degrades when publisher/lice
   rec <- extract_metadata(make_fake_bcdc_record(publisher = NULL, license = NULL))
   testthat::expect_false("license" %in% names(rec))
   testthat::expect_match(rec$citation$bibtex_key, "^BCDC:")
+})
+
+testthat::test_that("extract_metadata.bcdc_record() leaves out a year the record does not give", {
+  ## today's year would look like a verified publication year
+  testthat::local_mocked_bindings(.iso8601_now = function() "2026-01-02T03:04:05Z")
+  rec <- extract_metadata(make_fake_bcdc_record(last_modified = NULL))
+  testthat::expect_null(rec$version_or_vintage)
+  testthat::expect_identical(rec$citation$bibtex_key, rec$id)
+  testthat::expect_match(rec$citation$bibtex_entry, sprintf("^@misc\\{%s,", rec$id))
+  testthat::expect_false(grepl("year", rec$citation$bibtex_entry, fixed = TRUE))
+  testthat::expect_match(
+    rec$citation$bibtex_entry,
+    "note = {Retrieved 2026-01-02T03:04:05Z},",
+    fixed = TRUE
+  )
+  testthat::expect_identical(
+    rec$citation$formatted_text,
+    "Forest Analysis and Inventory Branch (n.d.). BC Test Dataset."
+  )
+  testthat::expect_false(any(grepl("year", format_bibtex_entry(rec), fixed = TRUE)))
+  ## a date given as NA or as an empty string is no date either
+  for (no_date in list(as.POSIXct(NA), "")) {
+    rec_nd <- extract_metadata(make_fake_bcdc_record(last_modified = no_date))
+    testthat::expect_null(rec_nd$version_or_vintage)
+    testthat::expect_identical(rec_nd$citation, rec$citation)
+  }
 })
 
 ## metadata_bcdata() caching layer ---------------------------------------------------------------
@@ -167,6 +199,31 @@ testthat::test_that("metadata_bcdata(ttl_days = 0) treats every cached entry as 
   metadata_bcdata("ttl-test")
   metadata_bcdata("ttl-test", ttl_days = 0L)
   testthat::expect_equal(call_count, 2L)
+})
+
+testthat::test_that("metadata_bcdata() does not reuse a record cached by another version", {
+  ## another version built the citation by other rules (LaTeX escaping, an unknown year)
+  testthat::skip_if_not_installed("withr")
+  testthat::skip_if_not_installed("bcdata") ## mocks a binding inside its namespace
+  cache_dir <- withr::local_tempdir()
+  withr::local_options(workflowtools.metadata_cache.dir = cache_dir)
+  ## cached under the key used before the version was part of it, and under another version's
+  .cache_write("bcdata-version-test", list(name = "Old Cache"))
+  .cache_write("bcdata-version-test-0.0.1", list(name = "Old Cache"))
+
+  fake <- make_fake_bcdc_record(title = "Version Test", bcdc_id = "version-test")
+  call_count <- 0L
+  testthat::local_mocked_bindings(
+    bcdc_get_record = function(record_id) {
+      call_count <<- call_count + 1L
+      fake
+    },
+    .package = "bcdata"
+  )
+
+  rec <- metadata_bcdata("version-test")
+  testthat::expect_equal(call_count, 1L)
+  testthat::expect_equal(rec$name, "Version Test")
 })
 
 testthat::test_that("metadata_bcdata() errors when bcdata is not installed", {

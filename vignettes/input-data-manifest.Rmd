@@ -100,7 +100,8 @@ The cache (default location:
 second call returns immediately without hitting the network. Cache TTL is 30
 days by default; override with `metadata_bcdata(..., ttl_days = 90)` or
 `options(workflowtools.metadata_cache.ttl_days = 90)`. Pass
-`refresh = TRUE` to force a fetch.
+`refresh = TRUE` to force a fetch. A record cached by another version of
+workflowtools is fetched again.
 
 Behind the scenes `metadata_bcdata()` calls
 `bcdata::bcdc_get_record()` and dispatches its result to the S3 method

@@ -32,7 +32,8 @@ A manifest record.
 Convenience wrapper that calls \code{bcdata::bcdc_get_record(record_id)}, passes
 the result through \code{\link[=extract_metadata]{extract_metadata()}}, and caches the resulting record on
 disk. Subsequent calls with the same \code{record_id} return the cached record
-until \code{ttl_days} elapse or \code{refresh = TRUE}.
+until \code{ttl_days} elapse or \code{refresh = TRUE}. A record cached by another
+version of workflowtools is not reused.
 }
 \details{
 Cache location defaults to
