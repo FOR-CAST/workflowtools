@@ -28,7 +28,7 @@ test_that("fallback re-throws when it cannot handle the archive", {
 
 test_that("archive_extract_once re-extracts a TRUNCATED file rather than trusting existence", {
   ## The failure this guards against: an interrupted extraction leaves a short file, and an
-  ## existence-only check then treats it as done forever. LandWeb lost ~70% of a 1.88 GB fire
+  ## existence-only check then treats it as done forever. A pipeline lost ~70% of a 1.88 GB fire
   ## perimeter shapefile this way, silently.
   a <- system.file("extdata", "data.zip", package = "archive")
   d <- withr::local_tempdir()
@@ -75,7 +75,7 @@ test_that("a failed extraction leaves an existing good file INTACT", {
   ## part-way through replaced a complete file with a truncated one -- and because one short
   ## member makes the next call re-extract everything, that turned a single interrupted run into
   ## a permanent loop. The mock writes a partial file and then fails, which is exactly the
-  ## mid-write failure that cost LandWeb a 1.88 GB shapefile repeatedly.
+  ## mid-write failure that cost a pipeline a 1.88 GB shapefile repeatedly.
   a <- system.file("extdata", "data.zip", package = "archive")
   d <- withr::local_tempdir()
 
@@ -117,7 +117,7 @@ test_that("staging directory is not left behind", {
 })
 
 test_that("a member of 2 GiB or more is not taken for a short file", {
-  ## archive 1.1.14 lists sizes as 32-bit integers (r-lib/archive#122), so LandWeb's landbase zips
+  ## archive 1.1.14 lists sizes as 32-bit integers (r-lib/archive#122), so a pipeline's input zips
   ## (a 2.0 GiB .dbf, a 2.9 GiB .gdbtable) failed verification on every extraction. Sparse files
   ## stand in for the extracted members: they take no disk space.
   skip_on_os("windows") ## seek() past the end there writes the zeros out

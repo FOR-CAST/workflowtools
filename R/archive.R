@@ -101,7 +101,7 @@ archive_extract_once <- function(archive, dir = ".", files = NULL, ..., force = 
     ## Verify what actually landed, IN STAGING, before anything is moved into place. An
     ## interrupted extraction leaves a SHORT file behind, and because the original skip-test was
     ## `file.exists()` only, every later call saw the stub and skipped -- so the truncation became
-    ## permanent and silent. This bit LandWeb: a 1.88 GB NBAC fire-perimeter .shp was left at
+    ## permanent and silent. This bit a pipeline: a 1.88 GB NBAC fire-perimeter .shp was left at
     ## 567 MB, GDAL logged 74,178 read errors, `sf::st_read()` still returned the full feature
     ## count (the .shx index was intact) and the pipeline completed with historic fire summaries
     ## built from ~30% of the record.
