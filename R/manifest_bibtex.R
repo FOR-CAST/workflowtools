@@ -35,7 +35,7 @@ format_bibtex_entry <- function(record) {
 
   ## Otherwise compose a minimal @misc entry.
   year <- .bibtex_year(record)
-  lines <- c(sprintf("@misc{%s,", key), sprintf("  title = {%s},", record$name))
+  lines <- c(sprintf("@misc{%s,", key), sprintf("  title = {%s},", .bibtex_escape(record$name)))
   if (!is.null(record$source$url)) {
     lines <- c(lines, sprintf("  url = {%s},", record$source$url))
   }
@@ -46,10 +46,10 @@ format_bibtex_entry <- function(record) {
     lines <- c(lines, sprintf("  doi = {%s},", cit$doi))
   }
   if (!is.null(record$version_or_vintage)) {
-    lines <- c(lines, sprintf("  version = {%s},", record$version_or_vintage))
+    lines <- c(lines, sprintf("  version = {%s},", .bibtex_escape(record$version_or_vintage)))
   }
   if (!is.null(record$retrieved_at)) {
-    lines <- c(lines, sprintf("  note = {Retrieved %s},", record$retrieved_at))
+    lines <- c(lines, sprintf("  note = {Retrieved %s},", .bibtex_escape(record$retrieved_at)))
   }
   c(lines, "}")
 }
@@ -58,6 +58,9 @@ format_bibtex_entry <- function(record) {
 #'
 #' Returns a structured [utils::bibentry()] object that can be formatted
 #' for prose ([citation_text()]) or rendered as BibTeX by `print()`.
+#' Its fields are the record's plain text: for a .bib file that LaTeX
+#' typesets, use [format_bibtex_entry()], which escapes LaTeX's special
+#' characters.
 #'
 #' @param record A manifest record.
 #' @returns A `utils::bibentry`.
@@ -86,6 +89,18 @@ as_bibentry <- function(record) {
 #' @export
 citation_text <- function(record) {
   format(as_bibentry(record), style = "text")
+}
+
+## `x` with the characters LaTeX treats as special in text escaped, for the fields of a composed
+## entry that a bibliography typesets: & % $ # _ take a backslash, ^ and ~ become \textasciicircum{}
+## and \textasciitilde{}. A bare underscore stops biblatex with "Missing $ inserted". `x` is plain
+## text, so $ is a dollar sign, not math. A character already escaped (after an odd number of
+## backslashes) is left as is; braces and backslashes are left alone.
+.bibtex_escape <- function(x) {
+  bare <- "(?<!\\\\)((?:\\\\\\\\)*)"
+  x <- gsub(paste0(bare, "([&%$#_])"), "\\1\\\\\\2", x, perl = TRUE)
+  x <- gsub(paste0(bare, "\\^"), "\\1\\\\textasciicircum{}", x, perl = TRUE)
+  gsub(paste0(bare, "~"), "\\1\\\\textasciitilde{}", x, perl = TRUE)
 }
 
 ## Extract a 4-digit year from version_or_vintage, or NULL.

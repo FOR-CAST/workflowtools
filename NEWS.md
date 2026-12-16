@@ -10,6 +10,8 @@
 
 ## Bug fixes
 
+* `format_bibtex_entry()`, and so `sync_manifest_to_bibtex()`, escapes LaTeX's special characters in the title, version and note of an entry it composes from a record (not in the url or doi, which are read verbatim): `&`, `%`, `$`, `#` and `_` take a backslash, and `^` and `~` print as themselves (a character already escaped is left as is). A record name with an underscore, such as a layer name, stopped a LaTeX bibliography (biblatex) with "Missing $ inserted". A record's name is plain text, so `$` is a dollar sign, not math. `metadata_bcdata()` escapes the title and publisher of the entry it writes the same way. A verbatim `bibtex_entry` is otherwise written unchanged, as before, and `as_bibentry()` keeps the plain text, for prose.
+
 * `drive_sync()` with `workers > 1` no longer lets the forked processes share the connection to Google that curl keeps open in the parent, through which one process could read the answer to another's request and so put a file in the wrong folder: each forked process now opens a new connection for each request. Each new file or folder is now created under a Drive id fetched for it beforehand, so a create that Drive kept although it answered with an error (such as `500 DATA_LOSS`), and that googledrive then sent again, no longer leaves a second copy.
 
 # workflowtools 0.0.23

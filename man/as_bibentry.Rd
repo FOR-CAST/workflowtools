@@ -15,4 +15,7 @@ A \code{utils::bibentry}.
 \description{
 Returns a structured \code{\link[utils:bibentry]{utils::bibentry()}} object that can be formatted
 for prose (\code{\link[=citation_text]{citation_text()}}) or rendered as BibTeX by \code{print()}.
+Its fields are the record's plain text: for a .bib file that LaTeX
+typesets, use \code{\link[=format_bibtex_entry]{format_bibtex_entry()}}, which escapes LaTeX's special
+characters.
 }

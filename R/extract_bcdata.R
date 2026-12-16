@@ -196,7 +196,11 @@ metadata_bcdata <- function(
   toupper(substr(alpha, 1L, 4L))
 }
 
+## a verbatim entry, which format_bibtex_entry() writes unchanged: the title and publisher are
+## escaped for LaTeX here
 .bcdc_bibtex_entry <- function(key, title, publisher, year, url) {
+  title <- .bibtex_escape(title)
+  publisher <- .bibtex_escape(publisher)
   paste(
     sprintf("@misc{%s,", key),
     sprintf("  title = {{%s}},", title),

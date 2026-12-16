@@ -30,6 +30,31 @@ testthat::test_that("format_bibtex_entry() composes a minimal @misc entry when n
   testthat::expect_equal(lines[length(lines)], "}")
 })
 
+testthat::test_that("format_bibtex_entry() escapes LaTeX's special characters in what it typesets", {
+  rec <- make_record(
+    id = "layer",
+    name = "road_lines & trails: 50% #1 $x, already a\\_b",
+    source = list(type = "http_download", url = "https://example.com/a_b.zip"),
+    version_or_vintage = "v2_2024",
+    retrieved_at = "2026-06-09 (mirror_a)",
+    citation = list(doi = "fixture_not_a_doi")
+  )
+  lines <- format_bibtex_entry(rec)
+  testthat::expect_true(
+    "  title = {road\\_lines \\& trails: 50\\% \\#1 \\$x, already a\\_b}," %in% lines
+  )
+  testthat::expect_true("  version = {v2\\_2024}," %in% lines)
+  testthat::expect_true("  note = {Retrieved 2026-06-09 (mirror\\_a)}," %in% lines)
+  ## a url and a doi are read verbatim
+  testthat::expect_true("  url = {https://example.com/a_b.zip}," %in% lines)
+  testthat::expect_true("  doi = {fixture_not_a_doi}," %in% lines)
+  ## ^ and ~ are printed as themselves; an underscore after a line break (\\) is still bare
+  testthat::expect_identical(
+    .bibtex_escape(c("elev^2 grid~250m", "a\\\\_b", "a\\^{}b")),
+    c("elev\\textasciicircum{}2 grid\\textasciitilde{}250m", "a\\\\\\_b", "a\\^{}b")
+  )
+})
+
 testthat::test_that("format_bibtex_entry() falls back to record id when bibtex_key is absent", {
   rec <- make_record(id = "nfdb")
   lines <- format_bibtex_entry(rec)
