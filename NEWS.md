@@ -18,6 +18,8 @@
 
 * `sync_manifest_to_bibtex()` writes an entry that several records share under one key once, as for several layers citing one dataset, and stops, naming the key and the records, when records give one key to different entries. It wrote every record's entry, so two BC Data Catalogue records from one publisher and year, both keyed `<publisher>:<year>`, put two entries under one key in the bibliography, and a citation of one could print the other.
 
+* `format_bibtex_entry()` leaves out a url, doi, version or retrieval date that is `NA` or empty, as it already did for one that is missing: it wrote `version = {NA}` or `url = {}`. A `bibtex_key` or `bibtex_entry` that is `NA` or empty counts as none: the key is the record's id and the entry is composed from the record, where it wrote `@misc{NA,` or an entry reading "NA"; `sync_manifest_to_bibtex()` skips a record whose key is `NA` or empty, as one with no key. `as_bibentry()` likewise leaves out an unknown url and retrieval date, rather than writing an empty url or "Retrieved NA", and the entries `metadata_bcdata()` writes leave out an empty url.
+
 * `drive_sync()` with `workers > 1` no longer lets the forked processes share the connection to Google that curl keeps open in the parent, through which one process could read the answer to another's request and so put a file in the wrong folder: each forked process now opens a new connection for each request. Each new file or folder is now created under a Drive id fetched for it beforehand, so a create that Drive kept although it answered with an error (such as `500 DATA_LOSS`), and that googledrive then sent again, no longer leaves a second copy.
 
 # workflowtools 0.0.23

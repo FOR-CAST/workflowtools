@@ -200,7 +200,7 @@ metadata_bcdata <- function(
 }
 
 ## a verbatim entry, which format_bibtex_entry() writes unchanged: the title and publisher are
-## escaped for LaTeX here. An unknown year (NULL) is left out; the retrieval date goes in `note`,
+## escaped for LaTeX here. An unknown year (NULL) or url ("") is left out; the retrieval date goes in `note`,
 ## as in the entries format_bibtex_entry() composes.
 .bcdc_bibtex_entry <- function(key, title, publisher, year, url, retrieved_at = NULL) {
   title <- .bibtex_escape(title)
@@ -212,7 +212,7 @@ metadata_bcdata <- function(
       sprintf("  author = {{%s}},", publisher),
       if (!is.null(year)) sprintf("  year = {%s},", year),
       sprintf("  publisher = {{%s}},", publisher),
-      sprintf("  url = {%s},", url),
+      if (!is.null(.bib_field(url))) sprintf("  url = {%s},", url),
       if (!is.null(retrieved_at)) {
         sprintf("  note = {Retrieved %s},", .bibtex_escape(retrieved_at))
       },

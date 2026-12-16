@@ -13,3 +13,8 @@ testthat::test_that(".bcdc_bibtex_entry() escapes LaTeX's special characters in 
   ## the url is read verbatim
   testthat::expect_true("  url = {https://catalogue.example/a_b}," %in% lines)
 })
+
+testthat::test_that(".bcdc_bibtex_entry() leaves out an unknown year and an empty url", {
+  entry <- .bcdc_bibtex_entry(key = "K", title = "T", publisher = "P", year = NULL, url = "")
+  testthat::expect_false(grepl("year|url", entry))
+})
