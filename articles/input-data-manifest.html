@@ -31,7 +31,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">workflowtools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.0.23.9001</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.0.24</span>
       </span>
     </div>
 
@@ -174,7 +174,8 @@ means a second call returns immediately without hitting the network.
 Cache TTL is 30 days by default; override with
 <code>metadata_bcdata(..., ttl_days = 90)</code> or
 <code>options(workflowtools.metadata_cache.ttl_days = 90)</code>. Pass
-<code>refresh = TRUE</code> to force a fetch.</p>
+<code>refresh = TRUE</code> to force a fetch. A record cached by another
+version of workflowtools is fetched again.</p>
 <p>Behind the scenes <code><a href="../reference/metadata_bcdata.html">metadata_bcdata()</a></code> calls
 <code><a href="https://bcgov.github.io/bcdata/reference/bcdc_get_record.html" class="external-link">bcdata::bcdc_get_record()</a></code> and dispatches its result to the
 S3 method <code>extract_metadata.bcdc_record()</code>. You can call
@@ -212,7 +213,8 @@ hypothetical NRCan FBP fuel-type record:</p>
 <span>    local_path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/file.path.html" class="external-link">file.path</a></span><span class="op">(</span><span class="st">"data"</span>, <span class="va">x</span><span class="op">$</span><span class="va">file_name</span><span class="op">)</span>,</span>
 <span>    license   <span class="op">=</span> <span class="va">x</span><span class="op">$</span><span class="va">license</span>,</span>
 <span>    citation  <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
-<span>      bibtex_key <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"NRCan:%s"</span>, <span class="va">x</span><span class="op">$</span><span class="va">version_year</span><span class="op">)</span>,</span>
+<span>      <span class="co">## a key for each dataset: a key two datasets share stops the sync (section 6)</span></span>
+<span>      bibtex_key <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"NRCan:fbp-fuels:%s"</span>, <span class="va">x</span><span class="op">$</span><span class="va">version_year</span><span class="op">)</span>,</span>
 <span>      formatted_text <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/sprintf.html" class="external-link">sprintf</a></span><span class="op">(</span><span class="st">"NRCan (%s). %s."</span>, <span class="va">x</span><span class="op">$</span><span class="va">version_year</span>, <span class="va">x</span><span class="op">$</span><span class="va">dataset_title</span><span class="op">)</span></span>
 <span>    <span class="op">)</span></span>
 <span>  <span class="op">)</span></span>
@@ -241,7 +243,7 @@ deduplicated against the project’s hand-curated bibliography.</p>
 <span>  out            <span class="op">=</span> <span class="va">out_bib</span>,</span>
 <span>  references_bib <span class="op">=</span> <span class="va">references_bib</span></span>
 <span><span class="op">)</span></span>
-<span><span class="co">#&gt; Warning: 1 manifest record(s) skipped due to key collision with /tmp/RtmpsRzrfO/references.bib: CFS:NFDB.</span></span>
+<span><span class="co">#&gt; Warning: 1 manifest record(s) skipped due to key collision with /tmp/Rtmpe9oVf1/references.bib: CFS:NFDB.</span></span>
 <span><span class="co">#&gt;   Mark these records with citation.external = TRUE to suppress this warning.</span></span>
 <span><span class="va">result</span></span>
 <span><span class="co">#&gt; $written</span></span>
@@ -263,6 +265,14 @@ skipped silently:</p>
 <code class="sourceCode R"><span><span class="va">nfdb</span><span class="op">$</span><span class="va">citation</span><span class="op">$</span><span class="va">external</span> <span class="op">&lt;-</span> <span class="cn">TRUE</span></span>
 <span><span class="fu"><a href="../reference/register_input.html">register_input</a></span><span class="op">(</span><span class="va">nfdb</span>, <span class="va">manifest_path</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/sync_manifest_to_bibtex.html">sync_manifest_to_bibtex</a></span><span class="op">(</span><span class="va">manifest_path</span>, <span class="va">out_bib</span>, <span class="va">references_bib</span><span class="op">)</span></span></code></pre></div>
+<p>Records that share a key are written once when their entries are the
+same apart from the retrieval date (the earliest is printed), as for
+several layers that cite one dataset through the same verbatim
+<code>bibtex_entry</code>. When their entries differ otherwise the sync
+stops, naming the key and the records, since a citation of one would
+print another: give each record its own <code>bibtex_key</code>, or mark
+the citation <code>external = TRUE</code> and keep its entry in
+<code>references.bib</code>.</p>
 </div>
 <div class="section level2">
 <h2 id="reading-the-manifest-from-downstream-consumers">7. Reading the manifest from downstream consumers<a class="anchor" aria-label="anchor" href="#reading-the-manifest-from-downstream-consumers"></a>

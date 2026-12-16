@@ -19,7 +19,7 @@ eligible, writes one BibTeX entry to out. Eligible means:"><!-- mathjax --><scri
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">workflowtools</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.0.23.9001</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.0.24</span>
       </span>
     </div>
 
@@ -102,7 +102,7 @@ incremental-merge mode.</p></dd>
 </dl></div>
     <div id="value">
     <h2>Value</h2>
-    <p>A list summarising the write: <code>written</code> (integer count),
+    <p>A list summarising the write: <code>written</code> (integer count of entries),
 <code>skipped_external</code> (integer count), <code>skipped_collision</code> (character
 vector of keys that collided with <code>references_bib</code>), invisibly.</p>
     </div>
@@ -115,7 +115,16 @@ live in the curated bib and are deliberately not re-exported).</p></li>
 <li><p>The <code>bibtex_key</code> is not already present in <code>references_bib</code> (warns and
 skips on collision so the curated bib stays the source of truth for
 keys it owns).</p></li>
-</ul><p>Records are sorted by <code>bibtex_key</code> for stable diffs. The output file
+</ul><p>Eligible records that share a <code>bibtex_key</code> are written once when their
+entries are the same apart from the retrieval date in <code>note</code>, as for
+several layers that cite one dataset through the same verbatim
+<code>bibtex_entry</code>; the entry with the earliest retrieval date is written. A
+composed entry's title is its record's name, so layers with names of
+their own need that shared <code>bibtex_entry</code>, or <code>external = TRUE</code> and an
+entry in <code>references_bib</code>. When the entries differ otherwise the sync
+stops, naming the key and the records, since a citation of one would
+print another.</p>
+<p>Records are sorted by <code>bibtex_key</code> for stable diffs. The output file
 starts with a banner identifying it as auto-generated; do not edit it
 by hand.</p>
     </div>
