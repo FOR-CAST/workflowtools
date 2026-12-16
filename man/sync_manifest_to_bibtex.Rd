@@ -46,9 +46,14 @@ keys it owns).
 }
 
 Eligible records that share a \code{bibtex_key} are written once when their
-entries are the same, as for several layers citing one dataset. When the
-entries differ the sync stops, naming the key and the records, since a
-citation of one would print another.
+entries are the same apart from the retrieval date in \code{note}, as for
+several layers that cite one dataset through the same verbatim
+\code{bibtex_entry}; the entry with the earliest retrieval date is written. A
+composed entry's title is its record's name, so layers with names of
+their own need that shared \code{bibtex_entry}, or \code{external = TRUE} and an
+entry in \code{references_bib}. When the entries differ otherwise the sync
+stops, naming the key and the records, since a citation of one would
+print another.
 
 Records are sorted by \code{bibtex_key} for stable diffs. The output file
 starts with a banner identifying it as auto-generated; do not edit it

@@ -144,7 +144,8 @@ extract_metadata.nrcan_fbp_record <- function(x, id = NULL, ...) {
     local_path = file.path("data", x$file_name),
     license   = x$license,
     citation  = list(
-      bibtex_key = sprintf("NRCan:%s", x$version_year),
+      ## a key for each dataset: a key two datasets share stops the sync (section 6)
+      bibtex_key = sprintf("NRCan:fbp-fuels:%s", x$version_year),
       formatted_text = sprintf("NRCan (%s). %s.", x$version_year, x$dataset_title)
     )
   )
@@ -189,6 +190,14 @@ nfdb$citation$external <- TRUE
 register_input(nfdb, manifest_path)
 sync_manifest_to_bibtex(manifest_path, out_bib, references_bib)
 ```
+
+Records that share a key are written once when their entries are the same
+apart from the retrieval date (the earliest is printed), as for several
+layers that cite one dataset through the same verbatim `bibtex_entry`. When
+their entries differ otherwise the sync stops, naming the key and the
+records, since a citation of one would print another: give each record its
+own `bibtex_key`, or mark the citation `external = TRUE` and keep its entry
+in `references.bib`.
 
 ## 7. Reading the manifest from downstream consumers
 

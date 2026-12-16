@@ -215,14 +215,32 @@ testthat::test_that("sync_manifest_to_bibtex() writes a key shared by the same e
       paths$manifest
     )
   }
+  ## entries that differ only in when the data were retrieved: layer-2, retrieved first
+  for (i in 1:2) {
+    register_input(
+      make_record(
+        id = paste0("layer-", i),
+        retrieved_at = sprintf("2026-06-0%dT20:00:00Z", 3L - i),
+        citation = list(bibtex_key = "Layer:2026")
+      ),
+      paths$manifest
+    )
+  }
   register_input(
     make_record(id = "other", citation = list(bibtex_key = "Other:2026")),
     paths$manifest
   )
 
   res <- sync_manifest_to_bibtex(paths$manifest, paths$out, paths$refs)
-  testthat::expect_equal(res$written, 2L)
-  testthat::expect_equal(bibtex_keys_in_file(paths$out), c("Other:2026", "Shared:2026"))
+  testthat::expect_equal(res$written, 3L)
+  testthat::expect_equal(
+    bibtex_keys_in_file(paths$out),
+    c("Layer:2026", "Other:2026", "Shared:2026")
+  )
+  ## the earliest retrieval date, not that of the record whose id sorts first
+  bib <- readLines(paths$out)
+  testthat::expect_true("  note = {Retrieved 2026-06-01T20:00:00Z}," %in% bib)
+  testthat::expect_false("  note = {Retrieved 2026-06-02T20:00:00Z}," %in% bib)
 })
 
 testthat::test_that("sync_manifest_to_bibtex() stops when one key is given to different entries", {
