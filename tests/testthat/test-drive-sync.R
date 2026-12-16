@@ -117,9 +117,14 @@ fake_drive <- function(user = sa_email, lose_first_upload = FALSE, resend_first 
 ## An empty Drive whose writes are logged to a file, so that uploads made in forked processes are
 ## seen: items get the ids they are created with ("n1", "n2", ...), each upload logs
 ## "<pid>\t<parent>\t<name>" and each in_fork() call "<pid>\tin_fork\t". An upload of `fail` stops.
+## Each process logs to a file of its own in the directory `log`: cat() can write a line in more
+## than one write, so lines that several processes append to one file can interleave.
 disk_drive <- function(env = parent.frame(), fail = character()) {
-  log <- file.path(withr::local_tempdir(.local_envir = env), "calls.log")
-  note <- function(...) cat(paste(..., sep = "\t"), "\n", file = log, append = TRUE, sep = "")
+  log <- withr::local_tempdir(.local_envir = env)
+  note <- function(...) {
+    path <- file.path(log, sprintf("calls-%d.log", Sys.getpid()))
+    cat(paste(..., sep = "\t"), "\n", file = path, append = TRUE, sep = "")
+  }
   api <- list(
     login = function() invisible(TRUE),
     user = function() sa_email,
@@ -141,14 +146,19 @@ disk_drive <- function(env = parent.frame(), fail = character()) {
   )
   list(api = api, log = log)
 }
+## the calls disk_drive() logged, each process's in the order it made them
 read_calls <- function(log) {
-  utils::read.delim(
-    log,
+  files <- list.files(log, pattern = "^calls-[0-9]+[.]log$", full.names = TRUE)
+  calls <- lapply(
+    files,
+    utils::read.delim,
     header = FALSE,
     col.names = c("pid", "parent", "name"),
     colClasses = "character",
     fill = TRUE
   )
+  none <- data.frame(pid = character(), parent = character(), name = character())
+  do.call(rbind, c(list(none), calls))
 }
 
 ## files under a temporary root: 05-X.pdf, figures/a.png and figures/lm/b.png
