@@ -16,6 +16,8 @@
 
 * `metadata_bcdata()` no longer reuses a record cached by another version of workflowtools, so a record cached before the two fixes above is fetched again rather than served, unescaped or dated with the year it was cached, for up to 30 days.
 
+* `sync_manifest_to_bibtex()` writes an entry that several records share under one key once, as for several layers citing one dataset, and stops, naming the key and the records, when records give one key to different entries. It wrote every record's entry, so two BC Data Catalogue records from one publisher and year, both keyed `<publisher>:<year>`, put two entries under one key in the bibliography, and a citation of one could print the other.
+
 * `drive_sync()` with `workers > 1` no longer lets the forked processes share the connection to Google that curl keeps open in the parent, through which one process could read the answer to another's request and so put a file in the wrong folder: each forked process now opens a new connection for each request. Each new file or folder is now created under a Drive id fetched for it beforehand, so a create that Drive kept although it answered with an error (such as `500 DATA_LOSS`), and that googledrive then sent again, no longer leaves a second copy.
 
 # workflowtools 0.0.23

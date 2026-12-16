@@ -26,7 +26,7 @@ has the same effect; the argument is reserved for a future
 incremental-merge mode.}
 }
 \value{
-A list summarising the write: \code{written} (integer count),
+A list summarising the write: \code{written} (integer count of entries),
 \code{skipped_external} (integer count), \code{skipped_collision} (character
 vector of keys that collided with \code{references_bib}), invisibly.
 }
@@ -44,6 +44,11 @@ live in the curated bib and are deliberately not re-exported).
 skips on collision so the curated bib stays the source of truth for
 keys it owns).
 }
+
+Eligible records that share a \code{bibtex_key} are written once when their
+entries are the same, as for several layers citing one dataset. When the
+entries differ the sync stops, naming the key and the records, since a
+citation of one would print another.
 
 Records are sorted by \code{bibtex_key} for stable diffs. The output file
 starts with a banner identifying it as auto-generated; do not edit it

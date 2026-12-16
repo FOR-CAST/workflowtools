@@ -181,6 +181,46 @@ testthat::test_that("sync_manifest_to_bibtex() writes eligible records sorted by
   testthat::expect_equal(keys, c("Alpha:2026", "Beta:2026", "Gamma:2026"))
 })
 
+testthat::test_that("sync_manifest_to_bibtex() writes a key shared by the same entry once", {
+  ## several layers citing one dataset
+  paths <- setup_sync_fixture()
+  raw <- "@misc{Shared:2026,\n  title = {One Dataset},\n}"
+  for (id in c("layer-a", "layer-b")) {
+    register_input(
+      make_record(id = id, citation = list(bibtex_key = "Shared:2026", bibtex_entry = raw)),
+      paths$manifest
+    )
+  }
+  register_input(
+    make_record(id = "other", citation = list(bibtex_key = "Other:2026")),
+    paths$manifest
+  )
+
+  res <- sync_manifest_to_bibtex(paths$manifest, paths$out, paths$refs)
+  testthat::expect_equal(res$written, 2L)
+  testthat::expect_equal(bibtex_keys_in_file(paths$out), c("Other:2026", "Shared:2026"))
+})
+
+testthat::test_that("sync_manifest_to_bibtex() stops when one key is given to different entries", {
+  ## a citation of one would print the other
+  paths <- setup_sync_fixture()
+  for (id in c("layer-a", "layer-b")) {
+    register_input(
+      make_record(id = id, name = id, citation = list(bibtex_key = "FAIB:2024")),
+      paths$manifest
+    )
+  }
+  writeLines("kept", paths$out)
+
+  testthat::expect_error(
+    sync_manifest_to_bibtex(paths$manifest, paths$out, paths$refs),
+    "FAIB:2024 (layer-a, layer-b)",
+    fixed = TRUE
+  )
+  ## nothing written
+  testthat::expect_identical(readLines(paths$out), "kept")
+})
+
 testthat::test_that("sync_manifest_to_bibtex() skips records without citation", {
   paths <- setup_sync_fixture()
   register_input(make_record(id = "alpha"), paths$manifest)
